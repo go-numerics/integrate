@@ -18,6 +18,9 @@
 //     QUADPACK's ier diagnostics are returned as *QuadError values that wrap
 //     ErrLimit, ErrRoundoff, ErrBadIntegrand, ErrExtrapolation, ErrDivergent,
 //     ErrInvalidInput and ErrCycles.
+//   - QuadBatch: Quad (QAGS, QAGI, QAGP) for an integrand that receives all
+//     the nodes of one rule application and fills their values, with
+//     results bit-identical to Quad. QuadVec: vector-valued integrands.
 //   - DblQuad, TplQuad and NQuad: iterated adaptive quadrature over regions
 //     whose inner limits may depend on the outer variables.
 //   - FixedQuad (Gauss–Legendre), Romberg, Romb, Simpson, Trapezoid and

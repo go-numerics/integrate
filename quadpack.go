@@ -508,9 +508,14 @@ func qagsCore(rule ruleFunc, a, b, epsabs, epsrel float64, limit int, small0 flo
 
 // qagse integrates f over the finite interval [a, b] (dqagse).
 func qagse(f func(float64) float64, a, b, epsabs, epsrel float64, limit int) qout {
-	r := qagsCore(func(lo, hi float64) (float64, float64, float64, float64) {
+	return qagseRule(func(lo, hi float64) (float64, float64, float64, float64) {
 		return qk21(f, lo, hi)
-	}, a, b, epsabs, epsrel, limit, math.Abs(b-a)*0.375)
+	}, a, b, epsabs, epsrel, limit)
+}
+
+// qagseRule is qagse with the 21-point rule supplied by the caller.
+func qagseRule(rule ruleFunc, a, b, epsabs, epsrel float64, limit int) qout {
+	r := qagsCore(rule, a, b, epsabs, epsrel, limit, math.Abs(b-a)*0.375)
 	if r.ier != 6 {
 		r.neval = 42*r.last - 21
 	}
@@ -524,9 +529,15 @@ func qagie(f func(float64) float64, bound float64, inf int, epsabs, epsrel float
 	if inf == 2 {
 		boun = 0
 	}
-	r := qagsCore(func(lo, hi float64) (float64, float64, float64, float64) {
+	return qagieRule(func(lo, hi float64) (float64, float64, float64, float64) {
 		return qk15i(f, boun, inf, lo, hi)
-	}, 0, 1, epsabs, epsrel, limit, 0.375)
+	}, inf, epsabs, epsrel, limit)
+}
+
+// qagieRule is qagie with the transformed 15-point rule supplied by the
+// caller.
+func qagieRule(rule ruleFunc, inf int, epsabs, epsrel float64, limit int) qout {
+	r := qagsCore(rule, 0, 1, epsabs, epsrel, limit, 0.375)
 	if r.ier != 6 {
 		r.neval = 30*r.last - 15
 		if inf == 2 {
@@ -541,6 +552,13 @@ func qagie(f func(float64) float64, bound float64, inf int, epsabs, epsrel float
 // with a < b: Quad orders the limits and filters the points (as SciPy does)
 // before calling, so dqagpe's own sorting and sign handling are not needed.
 func qagpe(f func(float64) float64, a, b float64, points []float64, epsabs, epsrel float64, limit int) qout {
+	return qagpeRule(func(lo, hi float64) (float64, float64, float64, float64) {
+		return qk21(f, lo, hi)
+	}, a, b, points, epsabs, epsrel, limit)
+}
+
+// qagpeRule is qagpe with the 21-point rule supplied by the caller.
+func qagpeRule(rule ruleFunc, a, b float64, points []float64, epsabs, epsrel float64, limit int) qout {
 	npts := len(points)
 	npts2 := npts + 2
 	if limit <= npts || tolInvalid(epsabs, epsrel) {
@@ -558,7 +576,7 @@ func qagpe(f func(float64) float64, a, b float64, points []float64, epsabs, epsr
 	a1 := pts[1]
 	for i := 1; i <= nint; i++ {
 		b1 := pts[i+1]
-		area1, error1, defabs, resa := qk21(f, a1, b1)
+		area1, error1, defabs, resa := rule(a1, b1)
 		abserr += error1
 		result += area1
 		if error1 == resa && error1 != 0 {
@@ -638,8 +656,8 @@ func qagpe(f func(float64) float64, a, b float64, points []float64, epsabs, epsr
 		a2 := b1
 		b2 := w.blist[maxerr]
 		erlast := errmax
-		area1, error1, _, defab1 := qk21(f, a1, b1)
-		area2, error2, _, defab2 := qk21(f, a2, b2)
+		area1, error1, _, defab1 := rule(a1, b1)
+		area2, error2, _, defab2 := rule(a2, b2)
 		neval += 42
 		area12 := area1 + area2
 		erro12 := error1 + error2

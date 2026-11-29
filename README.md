@@ -73,6 +73,7 @@ go get github.com/go-numerics/integrate
 | `dblquad(f, a, b, gfun, hfun)` | `integrate.DblQuad(f, a, b, gfun, hfun, nil)`, constants as `integrate.Const(v)` |
 | `tplquad(f, a, b, g, h, q, r)` | `integrate.TplQuad(f, a, b, g, h, q, r, nil)` |
 | `quad_vec(f, a, b, epsabs, epsrel, limit)` (finite `a`, `b`) | `QuadVec(f, n, a, b, &integrate.QuadVecOptions{...})`, `f(x, out []float64)` fills `out` |
+| an integrand that takes a vector of nodes and returns a vector (R's `integrate(f, a, b)` convention) | `QuadBatch(f, a, b, opts)`, `f(xs, ys []float64)` fills `ys`; one call per rule application (21 nodes, 15 on a half-infinite range, 30 on both), same value, `AbsErr`, `NEval` and error as `Quad` bit for bit |
 | `nquad(f, ranges, opts=...)` | `integrate.NQuad(f, ranges, &integrate.NQuadOptions{...})` |
 | `fixed_quad(f, a, b, n=5)` | `integrate.FixedQuad(f, a, b, 5)` |
 | `romberg(f, a, b)` (SciPy < 1.15) | `integrate.Romberg(f, a, b, nil)` |
@@ -134,8 +135,8 @@ More in [example_test.go](example_test.go).
 ## Not provided
 
 Complex-valued integrands and states, vectorized right-hand sides, sparse or
-banded Jacobians (other than LSODA's), `quad_vec`, `cubature`, `tanhsinh`, `solve_bvp` and the
-legacy `ode` class. `LSODA` and `Odeint` are ODEPACK's Adams/BDF lsoda as SciPy
+banded Jacobians (other than LSODA's), `cubature`, `tanhsinh`, `solve_bvp` and the
+legacy `ode` class (`quad_vec` is `QuadVec`, since v0.4.0). `LSODA` and `Odeint` are ODEPACK's Adams/BDF lsoda as SciPy
 ships it, with its options (`hmin`, `mxordn`, `mxords`, `tcrit`, banded
 Jacobians `ml`/`mu`, `min_step`, `lband`/`uband`): the
 same evaluation counts as SciPy's on its cases, an accuracy contract stated
