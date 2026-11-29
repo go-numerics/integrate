@@ -160,10 +160,16 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 			ys[i] = math.Sin(1 / x)
 		}
 	}
-	small := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(f, 0.1, 1, &QuadOptions{Limit: 3}) })
-	large := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(f, 0.001, 1, &QuadOptions{Limit: 200}) })
+	// Same Limit (the workspace is sized by it), very different rule counts.
+	o := &QuadOptions{Limit: 200}
+	small := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(f, 0.9, 1, o) })
+	large := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(f, 0.001, 1, o) })
+	r, _ := QuadBatch(f, 0.001, 1, o)
+	if r.NIntervals < 50 {
+		t.Fatalf("the hard case used only %d intervals", r.NIntervals)
+	}
 	if large > small {
-		t.Errorf("allocations grow with the rule count: %v (3 intervals) vs %v (200)", small, large)
+		t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, r.NIntervals)
 	}
 }
 
