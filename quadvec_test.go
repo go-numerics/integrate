@@ -132,3 +132,19 @@ func TestQuadVecExactPolynomial(t *testing.T) {
 		t.Errorf("values %v", r.Value)
 	}
 }
+
+func TestQuadVecUnsplittable(t *testing.T) {
+	// An interval of one ulp cannot be bisected in floating point: the
+	// bit-noise integrand keeps the error above the tolerance, so QuadVec
+	// stops refining and reports the limit with its best estimate.
+	a := 1.0
+	b := math.Nextafter(a, 2)
+	f := func(x float64, out []float64) { out[0] = float64(math.Float64bits(x) % 7) }
+	r, err := QuadVec(f, 1, a, b, nil)
+	if !errors.Is(err, ErrQuadVecLimit) {
+		t.Fatalf("err = %v, want ErrQuadVecLimit", err)
+	}
+	if r.Subintervals != 1 {
+		t.Errorf("subintervals = %d, want 1", r.Subintervals)
+	}
+}
