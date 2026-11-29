@@ -73,7 +73,7 @@ go get github.com/go-numerics/integrate
 | `dblquad(f, a, b, gfun, hfun)` | `integrate.DblQuad(f, a, b, gfun, hfun, nil)`, constants as `integrate.Const(v)` |
 | `tplquad(f, a, b, g, h, q, r)` | `integrate.TplQuad(f, a, b, g, h, q, r, nil)` |
 | `quad_vec(f, a, b, epsabs, epsrel, limit)` (finite `a`, `b`) | `QuadVec(f, n, a, b, &integrate.QuadVecOptions{...})`, `f(x, out []float64)` fills `out` |
-| an integrand that takes a vector of nodes and returns a vector (R's `integrate(f, a, b)` convention) | `QuadBatch(f, a, b, opts)`, `f(xs, ys []float64)` fills `ys`; one call per rule application (21 nodes, 15 on a half-infinite range, 30 on both), same value, `AbsErr`, `NEval` and error as `Quad` bit for bit |
+| an integrand that takes a vector of nodes and returns a vector (R's `integrate(f, a, b)` convention) | `QuadBatch(f, a, b, opts)`, `f(xs, ys []float64)` fills `ys`; one call per rule application (21 nodes, 15 on a half-infinite range; on both ends infinite, two calls of 15: the nodes, then their negations, as R does), same value, `AbsErr`, `NEval` and error as `Quad` bit for bit |
 | `nquad(f, ranges, opts=...)` | `integrate.NQuad(f, ranges, &integrate.NQuadOptions{...})` |
 | `fixed_quad(f, a, b, n=5)` | `integrate.FixedQuad(f, a, b, 5)` |
 | `romberg(f, a, b)` (SciPy < 1.15) | `integrate.Romberg(f, a, b, nil)` |

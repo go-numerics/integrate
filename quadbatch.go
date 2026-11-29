@@ -14,8 +14,9 @@ import "math"
 // must not keep them. The number of nodes is 21 per Gauss–Kronrod 21-point
 // rule on a finite range (QAGS and, with Points, QAGP) and 15 per transformed
 // 15-point rule on a half-infinite range (QAGI). On (-Inf, +Inf) the rule
-// folds f(x)+f(-x), so each application hands over 30 nodes: the 15 of the
-// half range followed by their 15 mirror images. The nodes are the values of
+// folds f(x)+f(-x), so each application makes two calls of 15 nodes: first the
+// 15 of the half range, then their 15 mirror images (as R's integrate does).
+// The nodes are the values of
 // the original variable x, exactly the arguments Quad would hand to a
 // pointwise f.
 //
@@ -143,7 +144,7 @@ func batchRule21(f func(xs, ys []float64), xs, ys []float64) ruleFunc {
 
 // batchRule15i returns the transformed 15-point rule of dqk15i with one call
 // of f per application. xs holds 15 nodes (inf = ±1) or 30 (inf = 2, the
-// second 15 being the negated first 15). The node order is the pointwise one:
+// second 15 being the negated first 15, passed in a second call). The node order is the pointwise one:
 // the centre, then t1, t2 for each of the 7 abscissae.
 func batchRule15i(f func(xs, ys []float64), xs, ys []float64, boun float64, inf int) ruleFunc {
 	dinf := float64(min(1, inf))
@@ -161,12 +162,13 @@ func batchRule15i(f func(xs, ys []float64), xs, ys []float64, boun float64, inf 
 			xs[1+2*j] = boun + dinf*(1-absc1)/absc1
 			xs[2+2*j] = boun + dinf*(1-absc2)/absc2
 		}
+		f(xs[:15], ys[:15])
 		if inf == 2 {
 			for k := 0; k < 15; k++ {
 				xs[15+k] = -xs[k]
 			}
+			f(xs[15:30], ys[15:30])
 		}
-		f(xs, ys)
 		fval1 := ys[0]
 		if inf == 2 {
 			fval1 += ys[15]
