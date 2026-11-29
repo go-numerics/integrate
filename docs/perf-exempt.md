@@ -5,6 +5,7 @@ public function of the module has a case in `bench/perf_test.go` or is named her
 with its reason. The method and the table are in [perf.md](perf.md).
 
 - `Romberg`: `scipy.integrate.romberg` was removed in SciPy 1.15; SciPy 1.18.1 has no counterpart to compare. The function is the pre-1.15 `romberg` (trapezoid refinement with Richardson extrapolation) and is covered by the tests.
+- `QuadVec`: a debt, not a verdict. Its reference is `scipy.integrate.quad_vec`, and the refbench row against it (Python objective, one core) has not been written yet; the quadrature rule it applies per interval (`qk21`) is the one measured by the `Quad` rows.
 - `Const`: returns the constant function `x -> v`; SciPy writes it as `lambda x: v`, a Python construct and not a call.
 - `Const2`: as `Const`, for two variables.
 - `ConstRange`: as `Const`; SciPy writes the range as the list `[lo, hi]`.

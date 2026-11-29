@@ -72,6 +72,7 @@ go get github.com/go-numerics/integrate
 | `IntegrationWarning` (ier 1–5, 7) | `*integrate.QuadError` returned with the result; `errors.Is(err, integrate.ErrRoundoff)` … |
 | `dblquad(f, a, b, gfun, hfun)` | `integrate.DblQuad(f, a, b, gfun, hfun, nil)`, constants as `integrate.Const(v)` |
 | `tplquad(f, a, b, g, h, q, r)` | `integrate.TplQuad(f, a, b, g, h, q, r, nil)` |
+| `quad_vec(f, a, b, epsabs, epsrel, limit)` (finite `a`, `b`) | `QuadVec(f, n, a, b, &integrate.QuadVecOptions{...})`, `f(x, out []float64)` fills `out` |
 | `nquad(f, ranges, opts=...)` | `integrate.NQuad(f, ranges, &integrate.NQuadOptions{...})` |
 | `fixed_quad(f, a, b, n=5)` | `integrate.FixedQuad(f, a, b, 5)` |
 | `romberg(f, a, b)` (SciPy < 1.15) | `integrate.Romberg(f, a, b, nil)` |
