@@ -168,7 +168,9 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 	if r.NIntervals < 50 {
 		t.Fatalf("the hard case used only %d intervals", r.NIntervals)
 	}
-	if large > small {
+	// A per-call allocation would add one per rule (hundreds here); the
+	// slack covers the workspace pool being emptied by a garbage collection.
+	if large > small+2 {
 		t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, r.NIntervals)
 	}
 }
