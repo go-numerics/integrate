@@ -261,5 +261,16 @@ to the accuracy of the method (`TestOdeintManyOutputs`).
 * Not provided: complex-valued integrands and states, vectorized right-hand
   sides, sparse Jacobians and `jac_sparsity`, banded Jacobians and the
   `ml`/`mu`/`ixpr`/`mxordn`/`mxords`/`hmin`/`tcrit` options of `odeint`,
-  `quad_vec`, `cubature`, `tanhsinh`, `solve_bvp`, and the legacy `ode`
-  class.
+  `cubature`, `tanhsinh`, `solve_bvp`, and the legacy `ode` class
+  (`quad_vec` is `QuadVec`, v0.4.0).
+* `QuadBatch` (v0.5.0) is `Quad` for an integrand that takes a vector of nodes
+  (R's `integrate` convention, from its help-page text; QUADPACK's qags/qagi
+  rules, netlib, public domain). The QUADPACK drivers take the rule as a
+  function, so the pointwise and batched paths share every line of the
+  adaptive loop and extrapolation; only `qk21`/`qk15i` have a batched twin
+  (`batchRule21`, `batchRule15i`) that fills the nodes, calls `f` once, then
+  does the same arithmetic in the same order, hence bit-identical `Value`,
+  `AbsErr`, `NEval`, `NIntervals` and error. Node buffers are two fixed
+  arrays per call, so a rule application allocates nothing. On (-∞, +∞) a call
+  carries 30 nodes (the 15 of the half range, then their negatives) because
+  the rule folds f(x)+f(-x). Weights are not supported.
