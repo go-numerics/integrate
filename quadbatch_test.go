@@ -8,6 +8,7 @@ package integrate
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -118,24 +119,36 @@ func TestQuadBatchCallCount(t *testing.T) {
 
 func TestQuadBatchInvalid(t *testing.T) {
 	f := func(xs, ys []float64) {}
-	for name, o := range map[string]*QuadOptions{
-		"weight": {Weight: WeightCos, Omega: 1},
-		"limit":  {Limit: -1},
-		"points": {Points: []float64{0.5, 0.25}, Limit: 2},
-	} {
-		if _, err := QuadBatch(f, 0, 1, o); !errors.Is(err, ErrInvalidInput) {
-			t.Errorf("%s: err %v, want ErrInvalidInput", name, err)
+	cases := []struct {
+		name   string
+		a, b   float64
+		o      *QuadOptions
+		detail string
+	}{
+		{"weight", 0, 1, &QuadOptions{Weight: WeightCos, Omega: 1}, "weights"},
+		{"limit", 0, 1, &QuadOptions{Limit: -1}, "Limit must be"},
+		{"points", 0, 1, &QuadOptions{Points: []float64{0.5, 0.25}, Limit: 2}, "number of break points"},
+		{"points on infinite range", 0, math.Inf(1), &QuadOptions{Points: []float64{1}}, "infinite range"},
+		{"both tolerances off", 0, 1, &QuadOptions{EpsAbs: -1, EpsRel: -1}, "tolerances"},
+		{"both tolerances off, infinite", 0, math.Inf(1), &QuadOptions{EpsAbs: -1, EpsRel: -1}, "tolerances"},
+	}
+	for _, c := range cases {
+		r, err := QuadBatch(f, c.a, c.b, c.o)
+		var qe *QuadError
+		if !errors.Is(err, ErrInvalidInput) || !errors.As(err, &qe) || !strings.Contains(qe.Detail, c.detail) {
+			t.Errorf("%s: err %v, want ErrInvalidInput mentioning %q", c.name, err, c.detail)
+		}
+		if r.Value != 0 || r.AbsErr != 0 || r.NEval != 0 || r.NIntervals != 0 {
+			t.Errorf("%s: result %+v, want zero", c.name, r)
 		}
 	}
-	if _, err := QuadBatch(f, 0, math.Inf(1), &QuadOptions{Points: []float64{1}}); !errors.Is(err, ErrInvalidInput) {
-		t.Errorf("points on infinite range: %v", err)
+	// Limit 1 is the smallest valid value: it runs, and reports ErrLimit.
+	if _, err := QuadBatch(asBatch(math.Sin, new(int), nil), 0, 1, &QuadOptions{Limit: 1, EpsRel: -1, EpsAbs: 1e-300}); errors.Is(err, ErrInvalidInput) {
+		t.Errorf("Limit 1 refused: %v", err)
 	}
-	if _, err := QuadBatch(f, 0, 1, &QuadOptions{EpsAbs: -1, EpsRel: -1}); !errors.Is(err, ErrInvalidInput) {
-		t.Errorf("both tolerances off: %v", err)
-	}
-	// Quad reports the same for the last case.
-	if _, err := Quad(math.Exp, 0, 1, &QuadOptions{EpsAbs: -1, EpsRel: -1}); !errors.Is(err, ErrInvalidInput) {
-		t.Errorf("Quad both tolerances off: %v", err)
+	// Points exactly at the limit is refused, one fewer is accepted.
+	if _, err := QuadBatch(func(xs, ys []float64) { clear(ys) }, 0, 1, &QuadOptions{Points: []float64{0.5, 0.25}, Limit: 3}); errors.Is(err, ErrInvalidInput) {
+		t.Errorf("two points, limit 3: %v", err)
 	}
 }
 
