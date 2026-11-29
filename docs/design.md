@@ -271,6 +271,7 @@ to the accuracy of the method (`TestOdeintManyOutputs`).
   (`batchRule21`, `batchRule15i`) that fills the nodes, calls `f` once, then
   does the same arithmetic in the same order, hence bit-identical `Value`,
   `AbsErr`, `NEval`, `NIntervals` and error. Node buffers are two fixed
-  arrays per call, so a rule application allocates nothing. On (-∞, +∞) a call
-  carries 30 nodes (the 15 of the half range, then their negatives) because
-  the rule folds f(x)+f(-x). Weights are not supported.
+  arrays per call, so a rule application allocates nothing. On (-∞, +∞) a rule
+  application makes two calls of 15 nodes (the 15 of the half range, then
+  their negatives) because the rule folds f(x)+f(-x); this is the calling
+  pattern of R's integrate, as observed black-box. Weights are not supported.

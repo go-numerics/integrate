@@ -96,9 +96,6 @@ func TestQuadBatchCallCount(t *testing.T) {
 		per := 21
 		if math.IsInf(c.a, 0) || math.IsInf(c.b, 0) {
 			per = 15
-			if math.IsInf(c.a, 0) && math.IsInf(c.b, 0) {
-				per = 30
-			}
 		}
 		if calls*per != got.NEval {
 			t.Errorf("%s: %d calls of %d nodes, NEval %d", c.name, calls, per, got.NEval)
@@ -114,6 +111,37 @@ func TestQuadBatchCallCount(t *testing.T) {
 	var calls int
 	if _, err := QuadBatch(asBatch(math.Exp, &calls, nil), 0, 1, nil); err != nil || calls != 1 {
 		t.Errorf("exp on [0,1]: %d calls, err %v", calls, err)
+	}
+}
+
+// On (-Inf, Inf) each rule application makes two calls of 15 nodes: the
+// half-range nodes, then exactly their negations; calls = 2 x rules.
+func TestQuadBatchDoublyInfiniteTwoCalls(t *testing.T) {
+	inf := math.Inf(1)
+	var batches [][]float64
+	f := func(xs, ys []float64) {
+		batches = append(batches, append([]float64(nil), xs...))
+		for i, x := range xs {
+			ys[i] = math.Exp(-x * x / 2)
+		}
+	}
+	res, err := QuadBatch(f, -inf, inf, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batches) == 0 || len(batches)%2 != 0 || len(batches)*15 != res.NEval {
+		t.Fatalf("%d calls, NEval %d", len(batches), res.NEval)
+	}
+	for i := 0; i < len(batches); i += 2 {
+		p, n := batches[i], batches[i+1]
+		if len(p) != 15 || len(n) != 15 {
+			t.Fatalf("sizes %d, %d", len(p), len(n))
+		}
+		for k := range p {
+			if n[k] != -p[k] {
+				t.Fatalf("rule %d node %d: %v is not the negation of %v", i/2, k, n[k], p[k])
+			}
+		}
 	}
 }
 
