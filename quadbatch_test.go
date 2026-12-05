@@ -183,21 +183,28 @@ func TestQuadBatchInvalid(t *testing.T) {
 // The hot loop allocates nothing per rule application: allocations do not
 // grow with the number of subdivisions.
 func TestQuadBatchNoAllocPerCall(t *testing.T) {
-	f := func(xs, ys []float64) {
+	easy := func(xs, ys []float64) {
 		for i, x := range xs {
 			ys[i] = math.Sin(1 / x)
 		}
 	}
+	hard := func(xs, ys []float64) {
+		for i, x := range xs {
+			s := math.Sin(2000 * x)
+			ys[i] = s * s
+		}
+	}
 	// Same Limit (the workspace is sized by it), very different rule counts.
-	o := &QuadOptions{Limit: 200}
-	assertQuadBatchAllocBound(t, f, f, 0.9, 1, 0.001, 1, 1, 80, o)
+	o := &QuadOptions{Limit: 1000}
+	assertQuadBatchAllocBound(t, easy, hard, 0.9, 1, 0, 1, 1, 350, o)
 }
 
 // poolMissAllocs is what ONE workspace that misses wsPool costs, measured (not
 // assumed) with a runtime.GC pair inside AllocsPerRun, with and without -race:
 // 9 = the 7 of newWorkspace (struct and six lists) + 2 that sync.Pool makes to
 // rebuild its per-P table after a collection. A collection that does not make
-// the call miss is paid by both calls and cancels in the difference. The race
+// the call miss still costs +2 to +4 on the one call it lands in (the per-P
+// table), which stays within the bound. The race
 // detector makes sync.Pool drop one Put in four on purpose (sync/pool.go),
 // which is the same miss. AllocsPerRun excludes its warm-up call and divides by
 // the run count, so a miss on every measured run adds at most poolMissAllocs to
