@@ -213,11 +213,13 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 const poolMissAllocs = 9
 
 // assertQuadBatchAllocBound checks that a hard QuadBatch call (many rule
-// applications) allocates at most poolMissAllocs more than an easy one with the
-// same options (so the same workspace size). Both must converge without error:
+// applications) allocates no more than an easy one with the same options (so
+// the same workspace size): exactly 0 more without -race, at most
+// poolMissAllocs more under -race. Both must converge without error:
 // an error value is an allocation of its own, which would shift the baseline.
-// The hard case must make at least minIntervals intervals, about two rule
-// applications each, so that an allocation every 16 rules exceeds the bound.
+// The hard case must make at least minIntervals intervals (350 finite, 400
+// infinite, 300 break points), about two rule applications each, so that an
+// allocation every 16 rules exceeds the bound.
 func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), ea, eb, ha, hb float64, easyIntervals, minIntervals int, o *QuadOptions) {
 	t.Helper()
 	re, err := QuadBatch(easy, ea, eb, o)
@@ -241,6 +243,8 @@ func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), 
 		// No collection, so sync.Pool is never cleared, and the calls above
 		// have put the workspace back: no call can miss. The bound is exact.
 		defer debug.SetGCPercent(debug.SetGCPercent(-1))
+		// An external GOMEMLIMIT forces a collection even with the GC off.
+		defer debug.SetMemoryLimit(debug.SetMemoryLimit(math.MaxInt64))
 		slack = 0
 	}
 	small := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(easy, ea, eb, o) })
@@ -253,10 +257,11 @@ func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), 
 // The infinite-range paths (QAGI) allocate nothing per rule application either.
 // A call takes ONE workspace (qagsCore), exactly as on a finite range; the
 // buffers of the transformed rule are fixed arrays of QuadBatch's frame, the
-// same for any rule count. So the slack is one workspace miss (poolMissAllocs).
+// same for any rule count. So the bound is exact 0 without -race, and one
+// workspace miss (poolMissAllocs) under -race.
 // (-Inf, Inf) makes two 15-node calls per rule, so its allocations per rule
 // would double a leak, not hide it. The hard integrands converge (QuadBatch
-// returns a nil error), with 130+ intervals.
+// returns a nil error), with at least 400 intervals (the floor).
 func TestQuadBatchNoAllocInfinite(t *testing.T) {
 	// 1/(1+|x|)^2 becomes the constant 1 (the constant 2 once folded) under the
 	// QAGI substitution x = (1-t)/t, so the rule is exact and one interval does.
@@ -301,8 +306,9 @@ func TestQuadBatchNoAllocInfinite(t *testing.T) {
 // it takes one workspace (qagpeRule), plus pts and ndin and the filtered points
 // of uniqueInside, whose sizes depend on the NUMBER of break points, not on the
 // rule count: they are the same in the easy and the hard case (same Points) and
-// cancel in the difference. The slack is therefore one workspace miss
-// (poolMissAllocs), as on the finite path.
+// cancel in the difference. The bound is therefore exact 0 without -race and
+// one workspace miss (poolMissAllocs) under -race, as on the finite path; the
+// hard case must make at least 300 intervals.
 func TestQuadBatchNoAllocBreakPoints(t *testing.T) {
 	easy := func(xs, ys []float64) {
 		for i, x := range xs {
