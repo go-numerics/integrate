@@ -190,7 +190,7 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 	}
 	// Same Limit (the workspace is sized by it), very different rule counts.
 	o := &QuadOptions{Limit: 200}
-	assertQuadBatchAllocBound(t, f, f, 0.9, 1, 0.001, 1, 80, o)
+	assertQuadBatchAllocBound(t, f, f, 0.9, 1, 0.001, 1, 1, 80, o)
 }
 
 // poolMissAllocs is what ONE workspace that misses wsPool costs, measured (not
@@ -211,11 +211,16 @@ const poolMissAllocs = 9
 // an error value is an allocation of its own, which would shift the baseline.
 // The hard case must make at least minIntervals intervals, about two rule
 // applications each, so that an allocation every 16 rules exceeds the bound.
-func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), ea, eb, ha, hb float64, minIntervals int, o *QuadOptions) {
+func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), ea, eb, ha, hb float64, easyIntervals, minIntervals int, o *QuadOptions) {
 	t.Helper()
 	re, err := QuadBatch(easy, ea, eb, o)
 	if err != nil {
 		t.Fatalf("the easy case failed: %v", err)
+	}
+	// The easy case is the baseline: it must stay minimal (one interval per
+	// segment), or a leak that grows by append hides in its own allocations.
+	if re.NIntervals != easyIntervals {
+		t.Fatalf("the easy case used %d intervals, want %d", re.NIntervals, easyIntervals)
 	}
 	r, err := QuadBatch(hard, ha, hb, o)
 	if err != nil {
@@ -239,17 +244,20 @@ func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), 
 // would double a leak, not hide it. The hard integrands converge (QuadBatch
 // returns a nil error), with 130+ intervals.
 func TestQuadBatchNoAllocInfinite(t *testing.T) {
+	// 1/(1+|x|)^2 becomes the constant 1 (the constant 2 once folded) under the
+	// QAGI substitution x = (1-t)/t, so the rule is exact and one interval does.
 	easy := func(xs, ys []float64) {
 		for i, x := range xs {
-			ys[i] = math.Exp(-x * x)
+			u := 1 + math.Abs(x)
+			ys[i] = 1 / (u * u)
 		}
 	}
 	// Oscillating and even, so that the fold f(x)+f(-x) of (-Inf, Inf) does not
 	// cancel it away.
 	hardBoth := func(xs, ys []float64) {
 		for i, x := range xs {
-			s := math.Sin(20 * x)
-			ys[i] = math.Exp(-x*x/50) * (1 + s*s)
+			s := math.Sin(40 * x)
+			ys[i] = math.Exp(-x*x/100) * (1 + s*s)
 		}
 	}
 	// Singular oscillation at 0, kept out of the range.
@@ -266,11 +274,11 @@ func TestQuadBatchNoAllocInfinite(t *testing.T) {
 		hard   func(xs, ys []float64)
 	}{
 		{"both", -inf, inf, -inf, inf, hardBoth},
-		{"lower bound", 0, inf, 0.001, inf, hardHalf},
-		{"upper bound", -inf, 0, -inf, -0.001, hardHalf},
+		{"lower bound", 0, inf, 3e-4, inf, hardHalf},
+		{"upper bound", -inf, 0, -inf, -3e-4, hardHalf},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			assertQuadBatchAllocBound(t, easy, c.hard, c.ea, c.eb, c.ha, c.hb, 130, &QuadOptions{Limit: 200})
+			assertQuadBatchAllocBound(t, easy, c.hard, c.ea, c.eb, c.ha, c.hb, 1, 400, &QuadOptions{Limit: 1000})
 		})
 	}
 }
@@ -289,11 +297,13 @@ func TestQuadBatchNoAllocBreakPoints(t *testing.T) {
 	}
 	hard := func(xs, ys []float64) {
 		for i, x := range xs {
-			ys[i] = math.Sin(1 / x)
+			s := math.Sin(2000 * x)
+			ys[i] = s * s
 		}
 	}
-	o := &QuadOptions{Limit: 500, Points: []float64{0.95, 0.99, 0.995}}
-	assertQuadBatchAllocBound(t, easy, hard, 0.9, 1, 3e-4, 1, 100, o)
+	// The easy case is one interval per segment: 3 break points, 4 segments.
+	o := &QuadOptions{Limit: 1000, Points: []float64{0.95, 0.99, 0.995}}
+	assertQuadBatchAllocBound(t, easy, hard, 0.9, 1, 0, 1, 4, 300, o)
 }
 
 func BenchmarkQuadBatchVsPointwise(b *testing.B) {
