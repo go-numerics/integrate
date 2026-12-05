@@ -196,9 +196,19 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 	if r.NIntervals < 50 {
 		t.Fatalf("the hard case used only %d intervals", r.NIntervals)
 	}
-	// A per-call allocation would add one per rule (hundreds here); the
-	// slack covers the workspace pool being emptied by a garbage collection.
-	if large > small+2 {
+	// A per-call allocation would add at least one per interval: every interval
+	// is the result of a rule application. The slack must NOT be a small
+	// constant: a workspace that misses the pool costs wsAllocs allocations,
+	// and the race detector makes sync.Pool drop one Put in four on purpose
+	// (sync/pool.go), as does a garbage collection between runs. At worst every
+	// one of the 6 calls AllocsPerRun makes (one warm-up, five measured)
+	// misses, which is wsAllocs·6/5 per run; half the interval count is far
+	// above that and far below what one allocation per rule adds.
+	const wsAllocs = 7 // the workspace struct and its six lists (newWorkspace)
+	if lost := float64(wsAllocs*6) / 5; float64(r.NIntervals)/2 <= lost {
+		t.Fatalf("%d intervals cannot tell a per-rule allocation from %v lost to the pool", r.NIntervals, lost)
+	}
+	if large-small >= float64(r.NIntervals)/2 {
 		t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, r.NIntervals)
 	}
 }
