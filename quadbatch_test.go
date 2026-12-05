@@ -211,6 +211,85 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 	}
 }
 
+// quadBatchAllocGrowth returns the allocations of an easy and of a hard
+// QuadBatch call (same options, so same workspace size) and the number of
+// intervals the hard one made.
+func quadBatchAllocGrowth(t *testing.T, easy, hard func(xs, ys []float64), ea, eb, ha, hb float64, o *QuadOptions) (small, large float64, intervals int) {
+	t.Helper()
+	small = testing.AllocsPerRun(5, func() { _, _ = QuadBatch(easy, ea, eb, o) })
+	large = testing.AllocsPerRun(5, func() { _, _ = QuadBatch(hard, ha, hb, o) })
+	r, _ := QuadBatch(hard, ha, hb, o)
+	if r.NIntervals < 50 {
+		t.Fatalf("the hard case used only %d intervals", r.NIntervals)
+	}
+	return small, large, r.NIntervals
+}
+
+// The infinite-range paths (QAGI) allocate nothing per rule application either.
+// A call takes ONE workspace (qagsCore), exactly as on a finite range; the
+// buffers of the transformed rule are fixed arrays of QuadBatch's frame, the
+// same for any rule count. So the slack is one workspace miss, 7 allocations
+// (newWorkspace), with the argument of TestQuadBatchNoAllocPerCall (race-mode
+// sync.Pool drops one Put in four; AllocsPerRun excludes its warm-up call).
+// (-Inf, Inf) makes two 15-node calls per rule, so its allocations per rule
+// would double a leak, not hide it.
+func TestQuadBatchNoAllocInfinite(t *testing.T) {
+	easy := func(xs, ys []float64) {
+		for i, x := range xs {
+			ys[i] = math.Exp(-x * x)
+		}
+	}
+	hard := func(xs, ys []float64) {
+		for i, x := range xs {
+			ys[i] = math.Sin(x*x) / (1 + math.Abs(x))
+		}
+	}
+	const wsAllocs = 7 // the workspace struct and its six lists (newWorkspace)
+	inf := math.Inf(1)
+	for _, c := range []struct {
+		name         string
+		ea, eb       float64
+		ha, hb       float64
+		easyF, hardF func(xs, ys []float64)
+	}{
+		{"both", -inf, inf, -inf, inf, easy, hard},
+		{"lower bound", 0, inf, 1, inf, easy, hard},
+		{"upper bound", -inf, 0, -inf, -1, easy, hard},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			small, large, n := quadBatchAllocGrowth(t, c.easyF, c.hardF, c.ea, c.eb, c.ha, c.hb, &QuadOptions{Limit: 200})
+			if large-small > wsAllocs {
+				t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, n)
+			}
+		})
+	}
+}
+
+// The break-point path (QAGP) allocates nothing per rule application. Per call
+// it takes one workspace (qagpeRule), plus pts and ndin and the filtered points
+// of uniqueInside, whose sizes depend on the NUMBER of break points, not on the
+// rule count: they are the same in the easy and the hard case (same Points) and
+// cancel in the difference. The slack is therefore one workspace miss, 7
+// allocations, as on the finite path.
+func TestQuadBatchNoAllocBreakPoints(t *testing.T) {
+	easy := func(xs, ys []float64) {
+		for i, x := range xs {
+			ys[i] = math.Exp(-x)
+		}
+	}
+	hard := func(xs, ys []float64) {
+		for i, x := range xs {
+			ys[i] = math.Sin(1 / x)
+		}
+	}
+	const wsAllocs = 7 // the workspace struct and its six lists (newWorkspace)
+	o := &QuadOptions{Limit: 200, Points: []float64{0.95, 0.99, 0.995}}
+	small, large, n := quadBatchAllocGrowth(t, easy, hard, 0.9, 1, 0.001, 1, o)
+	if large-small > wsAllocs {
+		t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, n)
+	}
+}
+
 func BenchmarkQuadBatchVsPointwise(b *testing.B) {
 	g := func(x float64) float64 { return math.Sin(1/x) * math.Sqrt(x) }
 	b.Run("pointwise", func(b *testing.B) {
