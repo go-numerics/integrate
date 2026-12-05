@@ -190,77 +190,87 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 	}
 	// Same Limit (the workspace is sized by it), very different rule counts.
 	o := &QuadOptions{Limit: 200}
-	small := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(f, 0.9, 1, o) })
-	large := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(f, 0.001, 1, o) })
-	r, _ := QuadBatch(f, 0.001, 1, o)
-	if r.NIntervals < 50 {
-		t.Fatalf("the hard case used only %d intervals", r.NIntervals)
-	}
-	// The slack is what the workspace pool can cost, and nothing more. Each
-	// QuadBatch call on a finite range takes one workspace (newWorkspace), and
-	// one that misses the pool costs wsAllocs allocations. The race detector
-	// makes sync.Pool drop one Put in four on purpose (sync/pool.go), as a
-	// garbage collection between runs can. AllocsPerRun excludes its warm-up
-	// call and divides by the run count, so a miss on every measured run adds
-	// at most wsAllocs to large. The hard case makes about two rule
-	// applications per interval, so an allocation even one rule in sixteen
-	// exceeds that.
-	const wsAllocs = 7 // the workspace struct and its six lists (newWorkspace)
-	if large-small > wsAllocs {
-		t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, r.NIntervals)
-	}
+	assertQuadBatchAllocBound(t, f, f, 0.9, 1, 0.001, 1, 80, o)
 }
 
-// quadBatchAllocGrowth returns the allocations of an easy and of a hard
-// QuadBatch call (same options, so same workspace size) and the number of
-// intervals the hard one made.
-func quadBatchAllocGrowth(t *testing.T, easy, hard func(xs, ys []float64), ea, eb, ha, hb float64, o *QuadOptions) (small, large float64, intervals int) {
+// poolMissAllocs is what ONE workspace that misses wsPool costs, measured (not
+// assumed) with a runtime.GC pair inside AllocsPerRun, with and without -race:
+// 9 = the 7 of newWorkspace (struct and six lists) + 2 that sync.Pool makes to
+// rebuild its per-P table after a collection. A collection that does not make
+// the call miss is paid by both calls and cancels in the difference. The race
+// detector makes sync.Pool drop one Put in four on purpose (sync/pool.go),
+// which is the same miss. AllocsPerRun excludes its warm-up call and divides by
+// the run count, so a miss on every measured run adds at most poolMissAllocs to
+// the hard case. Every call takes one workspace; nothing else differs between
+// the easy and the hard case.
+const poolMissAllocs = 9
+
+// assertQuadBatchAllocBound checks that a hard QuadBatch call (many rule
+// applications) allocates at most poolMissAllocs more than an easy one with the
+// same options (so the same workspace size). Both must converge without error:
+// an error value is an allocation of its own, which would shift the baseline.
+// The hard case must make at least minIntervals intervals, about two rule
+// applications each, so that an allocation every 16 rules exceeds the bound.
+func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), ea, eb, ha, hb float64, minIntervals int, o *QuadOptions) {
 	t.Helper()
-	small = testing.AllocsPerRun(5, func() { _, _ = QuadBatch(easy, ea, eb, o) })
-	large = testing.AllocsPerRun(5, func() { _, _ = QuadBatch(hard, ha, hb, o) })
-	r, _ := QuadBatch(hard, ha, hb, o)
-	if r.NIntervals < 50 {
-		t.Fatalf("the hard case used only %d intervals", r.NIntervals)
+	re, err := QuadBatch(easy, ea, eb, o)
+	if err != nil {
+		t.Fatalf("the easy case failed: %v", err)
 	}
-	return small, large, r.NIntervals
+	r, err := QuadBatch(hard, ha, hb, o)
+	if err != nil {
+		t.Fatalf("the hard case failed: %v", err)
+	}
+	if r.NIntervals < minIntervals {
+		t.Fatalf("the hard case used only %d intervals (want >= %d)", r.NIntervals, minIntervals)
+	}
+	small := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(easy, ea, eb, o) })
+	large := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(hard, ha, hb, o) })
+	if large-small > poolMissAllocs {
+		t.Errorf("allocations grow with the rule count: %v (%d intervals) vs %v (%d intervals)", small, re.NIntervals, large, r.NIntervals)
+	}
 }
 
 // The infinite-range paths (QAGI) allocate nothing per rule application either.
 // A call takes ONE workspace (qagsCore), exactly as on a finite range; the
 // buffers of the transformed rule are fixed arrays of QuadBatch's frame, the
-// same for any rule count. So the slack is one workspace miss, 7 allocations
-// (newWorkspace), with the argument of TestQuadBatchNoAllocPerCall (race-mode
-// sync.Pool drops one Put in four; AllocsPerRun excludes its warm-up call).
+// same for any rule count. So the slack is one workspace miss (poolMissAllocs).
 // (-Inf, Inf) makes two 15-node calls per rule, so its allocations per rule
-// would double a leak, not hide it.
+// would double a leak, not hide it. The hard integrands converge (QuadBatch
+// returns a nil error), with 130+ intervals.
 func TestQuadBatchNoAllocInfinite(t *testing.T) {
 	easy := func(xs, ys []float64) {
 		for i, x := range xs {
 			ys[i] = math.Exp(-x * x)
 		}
 	}
-	hard := func(xs, ys []float64) {
+	// Oscillating and even, so that the fold f(x)+f(-x) of (-Inf, Inf) does not
+	// cancel it away.
+	hardBoth := func(xs, ys []float64) {
 		for i, x := range xs {
-			ys[i] = math.Sin(x*x) / (1 + math.Abs(x))
+			s := math.Sin(20 * x)
+			ys[i] = math.Exp(-x*x/50) * (1 + s*s)
 		}
 	}
-	const wsAllocs = 7 // the workspace struct and its six lists (newWorkspace)
+	// Singular oscillation at 0, kept out of the range.
+	hardHalf := func(xs, ys []float64) {
+		for i, x := range xs {
+			ys[i] = math.Exp(-math.Abs(x)) * (1 + math.Sin(1/x))
+		}
+	}
 	inf := math.Inf(1)
 	for _, c := range []struct {
-		name         string
-		ea, eb       float64
-		ha, hb       float64
-		easyF, hardF func(xs, ys []float64)
+		name   string
+		ea, eb float64
+		ha, hb float64
+		hard   func(xs, ys []float64)
 	}{
-		{"both", -inf, inf, -inf, inf, easy, hard},
-		{"lower bound", 0, inf, 1, inf, easy, hard},
-		{"upper bound", -inf, 0, -inf, -1, easy, hard},
+		{"both", -inf, inf, -inf, inf, hardBoth},
+		{"lower bound", 0, inf, 0.001, inf, hardHalf},
+		{"upper bound", -inf, 0, -inf, -0.001, hardHalf},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			small, large, n := quadBatchAllocGrowth(t, c.easyF, c.hardF, c.ea, c.eb, c.ha, c.hb, &QuadOptions{Limit: 200})
-			if large-small > wsAllocs {
-				t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, n)
-			}
+			assertQuadBatchAllocBound(t, easy, c.hard, c.ea, c.eb, c.ha, c.hb, 130, &QuadOptions{Limit: 200})
 		})
 	}
 }
@@ -269,8 +279,8 @@ func TestQuadBatchNoAllocInfinite(t *testing.T) {
 // it takes one workspace (qagpeRule), plus pts and ndin and the filtered points
 // of uniqueInside, whose sizes depend on the NUMBER of break points, not on the
 // rule count: they are the same in the easy and the hard case (same Points) and
-// cancel in the difference. The slack is therefore one workspace miss, 7
-// allocations, as on the finite path.
+// cancel in the difference. The slack is therefore one workspace miss
+// (poolMissAllocs), as on the finite path.
 func TestQuadBatchNoAllocBreakPoints(t *testing.T) {
 	easy := func(xs, ys []float64) {
 		for i, x := range xs {
@@ -282,12 +292,8 @@ func TestQuadBatchNoAllocBreakPoints(t *testing.T) {
 			ys[i] = math.Sin(1 / x)
 		}
 	}
-	const wsAllocs = 7 // the workspace struct and its six lists (newWorkspace)
-	o := &QuadOptions{Limit: 200, Points: []float64{0.95, 0.99, 0.995}}
-	small, large, n := quadBatchAllocGrowth(t, easy, hard, 0.9, 1, 0.001, 1, o)
-	if large-small > wsAllocs {
-		t.Errorf("allocations grow with the rule count: %v (easy) vs %v (%d intervals)", small, large, n)
-	}
+	o := &QuadOptions{Limit: 500, Points: []float64{0.95, 0.99, 0.995}}
+	assertQuadBatchAllocBound(t, easy, hard, 0.9, 1, 3e-4, 1, 100, o)
 }
 
 func BenchmarkQuadBatchVsPointwise(b *testing.B) {
