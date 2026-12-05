@@ -8,6 +8,7 @@ package integrate
 import (
 	"errors"
 	"math"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -199,14 +200,13 @@ func TestQuadBatchNoAllocPerCall(t *testing.T) {
 	assertQuadBatchAllocBound(t, easy, hard, 0.9, 1, 0, 1, 1, 350, o)
 }
 
-// poolMissAllocs is what ONE workspace that misses wsPool costs, measured (not
-// assumed) with a runtime.GC pair inside AllocsPerRun, with and without -race:
-// 9 = the 7 of newWorkspace (struct and six lists) + 2 that sync.Pool makes to
-// rebuild its per-P table after a collection. A collection that does not make
-// the call miss still costs +2 to +4 on the one call it lands in (the per-P
-// table), which stays within the bound. The race
-// detector makes sync.Pool drop one Put in four on purpose (sync/pool.go),
-// which is the same miss. AllocsPerRun excludes its warm-up call and divides by
+// poolMissAllocs is the slack under -race ONLY (without -race the bound is
+// exact, 0, with the GC off and the pool warm). It is what ONE workspace that
+// misses wsPool costs, measured (not assumed) with a runtime.GC pair inside
+// AllocsPerRun: 9 = the 7 of newWorkspace (struct and six lists) + 2 that
+// sync.Pool makes to rebuild its per-P table. Under the race detector sync.Pool
+// drops one Put in four on purpose (sync/pool.go), so a call can miss the pool
+// with no collection at all. AllocsPerRun excludes its warm-up call and divides by
 // the run count, so a miss on every measured run adds at most poolMissAllocs to
 // the hard case. Every call takes one workspace; nothing else differs between
 // the easy and the hard case.
@@ -236,9 +236,16 @@ func assertQuadBatchAllocBound(t *testing.T, easy, hard func(xs, ys []float64), 
 	if r.NIntervals < minIntervals {
 		t.Fatalf("the hard case used only %d intervals (want >= %d)", r.NIntervals, minIntervals)
 	}
+	slack := float64(poolMissAllocs)
+	if !raceOn {
+		// No collection, so sync.Pool is never cleared, and the calls above
+		// have put the workspace back: no call can miss. The bound is exact.
+		defer debug.SetGCPercent(debug.SetGCPercent(-1))
+		slack = 0
+	}
 	small := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(easy, ea, eb, o) })
 	large := testing.AllocsPerRun(5, func() { _, _ = QuadBatch(hard, ha, hb, o) })
-	if large-small > poolMissAllocs {
+	if large-small > slack {
 		t.Errorf("allocations grow with the rule count: %v (%d intervals) vs %v (%d intervals)", small, re.NIntervals, large, r.NIntervals)
 	}
 }
